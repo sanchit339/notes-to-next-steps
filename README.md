@@ -89,7 +89,7 @@ npm run verify     # black-box checks against a running server (see "Verified" b
 
 ## Deploy to Vercel
 
-1. Import this repo in Vercel. `vercel.json` already sets the Vite build, output folder (`web-dist`), a 60 s limit for the function and the rewrite that sends `/api/*` to `api/index.ts`.
+1. Import this repo in Vercel. `vercel.json` already sets the Vite build, output folder (`web-dist`), a 60 s limit for the function and the rewrite that sends `/api/*` to `api/index.js (bundled from server/vercel-entry.ts by npm run build)`.
 2. Add a Postgres database: Vercel Marketplace, Neon (or any Postgres). Make sure `DATABASE_URL` is set for Production (and Preview if you want previews to work). Tables are created automatically on the first request.
 3. Optional: add `OPENAI_API_KEY` (and `OPENAI_MODEL`) to turn on the LLM step.
 4. Deploy, open the link in a private window and on your phone, run it once. Republish after your last change.
@@ -144,7 +144,7 @@ _TODO (Sanchit): fill this in honestly. The first version of the code in this re
 ## Project layout
 
 ```
-api/index.ts        Vercel function entry (wraps the Express app)
+api/index.js (bundled from server/vercel-entry.ts by npm run build)        Vercel function entry (wraps the Express app)
 server/             app.ts (routes, SSE), pipeline.ts (the 8 steps), parser.ts (rules), llm.ts, fetchUrl.ts, db.ts (Postgres or SQLite)
 shared/types.ts     Step list and event types used by both sides
 src/                React app: Diagram, Timeline, Inspector, History, TaskList, Composer
