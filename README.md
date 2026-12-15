@@ -6,7 +6,7 @@ Built for the Handshake Learn mission "Build an App that Shows Its Work".
 
 ![How it works diagram after a real run](docs/cover.png)
 
-- **Live app:** https://notes-to-next-steps-app.vercel.app
+- **Live app:** https://notes-to-next-steps-seven.vercel.app
 - **Stack:** React + Vite + TypeScript, shadcn/ui, Aceternity UI (Background Beams, Spotlight, Moving Border, Text Generate Effect) with motion; Node + Express in a Vercel serverless function; Postgres (Neon or Vercel Postgres) in production, SQLite file for local runs.
 
 ## What it does
@@ -129,7 +129,7 @@ Run locally on Node 24 with headless Chrome. The same black-box script (`scripts
 - After killing and restarting the server the tasks, run history and stored run events were all still there, and an old run replayed.
 - A wiped browser got its draft back from the server.
 
-Not tested: a real deployment on Vercel and a real Neon database (no access from the build box). The Vercel parts (`vercel.json`, `api/index.ts`, streaming from a function) follow Vercel's documented Express-on-Vercel setup but have not been run there yet.
+Also checked on the live Vercel deployment (Hobby plan, Neon Postgres): /api/health reports postgres, a full run through the page saved 7 tasks and they were still there after a reload, run history works, and the failure drills (404, flaky 503, SSRF block, hanging link, simulated LLM outage and timeout) all ended as designed with the rule parser fallback. Not tested: heavy traffic. The demo database is a temporary Neon database that expires on 2026-12-18 (23:13 UTC) unless it is claimed to a Neon account; point DATABASE_URL at a permanent database before relying on it.
 
 ## Screenshots
 
