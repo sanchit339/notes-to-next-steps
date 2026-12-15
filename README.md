@@ -6,7 +6,7 @@ Built for the Handshake Learn mission "Build an App that Shows Its Work".
 
 ![How it works diagram after a real run](docs/cover.png)
 
-- **Live app:** _add the Vercel URL here after deploying_
+- **Live app:** https://notes-to-next-steps.vercel.app
 - **Stack:** React + Vite + TypeScript, shadcn/ui, Aceternity UI (Background Beams, Spotlight, Moving Border, Text Generate Effect) with motion; Node + Express in a Vercel serverless function; Postgres (Neon or Vercel Postgres) in production, SQLite file for local runs.
 
 ## What it does
