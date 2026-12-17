@@ -55,7 +55,8 @@ const SEEDS: { key: string; text: string; url: (origin: string) => string; drill
   },
 ];
 
-const templateWs = (key: string) => "seedtpl-" + key;
+// v2: v1 templates on Vercel fetched the login-protected deployment URL.
+const templateWs = (key: string) => "seedtpl2-" + key;
 
 async function ensureTemplate(key: string, origin: string, ownHost: string | undefined) {
   const db = await getDb();
@@ -69,7 +70,7 @@ async function ensureTemplate(key: string, origin: string, ownHost: string | und
 /** Copies the sample runs (and their tasks) into a workspace, once. Safe to call repeatedly and concurrently. */
 export async function seedWorkspace(ws: string, origin: string, ownHost: string | undefined): Promise<number> {
   const db = await getDb();
-  if (ws === "demo" || ws.startsWith("seedtpl-")) return 0;
+  if (ws === "demo" || ws.startsWith("seedtpl")) return 0;
   const claimed = await db.run("INSERT INTO workspace_seeds (workspace, seeded_at) VALUES (?, ?) ON CONFLICT (workspace) DO NOTHING", [ws, Date.now()]);
   if (!claimed) return 0;
   // A workspace that already has data (e.g. someone typed its name before seeding existed) is left alone.

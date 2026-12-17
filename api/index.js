@@ -25675,7 +25675,7 @@ var SEEDS = [
     ].join("\n")
   }
 ];
-var templateWs = (key) => "seedtpl-" + key;
+var templateWs = (key) => "seedtpl2-" + key;
 async function ensureTemplate(key, origin, ownHost) {
   const db = await getDb();
   const ws = templateWs(key);
@@ -25687,7 +25687,7 @@ async function ensureTemplate(key, origin, ownHost) {
 }
 async function seedWorkspace(ws, origin, ownHost) {
   const db = await getDb();
-  if (ws === "demo" || ws.startsWith("seedtpl-")) return 0;
+  if (ws === "demo" || ws.startsWith("seedtpl")) return 0;
   const claimed = await db.run("INSERT INTO workspace_seeds (workspace, seeded_at) VALUES (?, ?) ON CONFLICT (workspace) DO NOTHING", [ws, Date.now()]);
   if (!claimed) return 0;
   const existing = await db.all("SELECT COUNT(*) AS n FROM runs WHERE workspace = ?", [ws]);
@@ -25787,13 +25787,15 @@ function createApp() {
     const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
     return proto + "://" + req.headers.host;
   };
+  const seedHost = (req) => process.env.VERCEL_PROJECT_PRODUCTION_URL || req.headers.host;
+  const seedOrigin = (req) => process.env.VERCEL_PROJECT_PRODUCTION_URL ? "https://" + process.env.VERCEL_PROJECT_PRODUCTION_URL : originOf(req);
   const rowToTask = (r) => ({ id: r.id, run_id: r.run_id, title: r.title, priority: Number(r.priority), score: Number(r.score), due_hint: r.due_hint, tags: JSON.parse(r.tags || "[]"), done: !!Number(r.done), created_at: Number(r.created_at) });
   const rowToRun = (r) => ({ id: r.id, created_at: Number(r.created_at), status: r.status, source: r.source, mode: r.mode, total_ms: r.total_ms == null ? null : Number(r.total_ms), task_count: Number(r.task_count), error_code: r.error_code, error_message: r.error_message, preview: String(r.input || r.url || "").replace(/\s+/g, " ").slice(0, 90) });
   app2.get("/api/state", async (req, res) => {
     try {
       const db = await getDb();
       const ws = workspace(req);
-      if (req.query.seed === "1") await seedWorkspace(ws, originOf(req), req.headers.host).catch(() => 0);
+      if (req.query.seed === "1") await seedWorkspace(ws, seedOrigin(req), seedHost(req)).catch(() => 0);
       const [tasks, runs, draft] = await Promise.all([
         db.all("SELECT * FROM tasks WHERE workspace = ? ORDER BY done ASC, priority ASC, score DESC, created_at DESC LIMIT 300", [ws]),
         db.all("SELECT id, created_at, status, source, mode, total_ms, task_count, error_code, error_message, SUBSTR(COALESCE(NULLIF(input, ''), url, ''), 1, 120) AS input FROM runs WHERE workspace = ? ORDER BY created_at DESC LIMIT 40", [ws]),

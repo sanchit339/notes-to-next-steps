@@ -49,6 +49,11 @@ export function createApp() {
     return proto + "://" + req.headers.host;
   };
 
+  // Sample runs fetch the app's own demo pages. On Vercel the request host can be the
+  // deployment URL, which sits behind Vercel's login, so use the public production domain.
+  const seedHost = (req: express.Request) => process.env.VERCEL_PROJECT_PRODUCTION_URL || req.headers.host;
+  const seedOrigin = (req: express.Request) => (process.env.VERCEL_PROJECT_PRODUCTION_URL ? "https://" + process.env.VERCEL_PROJECT_PRODUCTION_URL : originOf(req));
+
   const rowToTask = (r: any): Task => ({ id: r.id, run_id: r.run_id, title: r.title, priority: Number(r.priority) as 1 | 2 | 3, score: Number(r.score), due_hint: r.due_hint, tags: JSON.parse(r.tags || "[]"), done: !!Number(r.done), created_at: Number(r.created_at) });
   const rowToRun = (r: any): RunSummary => ({ id: r.id, created_at: Number(r.created_at), status: r.status, source: r.source, mode: r.mode, total_ms: r.total_ms == null ? null : Number(r.total_ms), task_count: Number(r.task_count), error_code: r.error_code, error_message: r.error_message, preview: String(r.input || r.url || "").replace(/\s+/g, " ").slice(0, 90) });
 
@@ -57,7 +62,7 @@ export function createApp() {
       const db = await getDb();
       const ws = workspace(req);
       // ?seed=1 (sent by the page for personal workspaces): copy the sample runs in, once.
-      if (req.query.seed === "1") await seedWorkspace(ws, originOf(req), req.headers.host).catch(() => 0);
+      if (req.query.seed === "1") await seedWorkspace(ws, seedOrigin(req), seedHost(req)).catch(() => 0);
       const [tasks, runs, draft] = await Promise.all([
         db.all("SELECT * FROM tasks WHERE workspace = ? ORDER BY done ASC, priority ASC, score DESC, created_at DESC LIMIT 300", [ws]),
         db.all("SELECT id, created_at, status, source, mode, total_ms, task_count, error_code, error_message, SUBSTR(COALESCE(NULLIF(input, ''), url, ''), 1, 120) AS input FROM runs WHERE workspace = ? ORDER BY created_at DESC LIMIT 40", [ws]),
