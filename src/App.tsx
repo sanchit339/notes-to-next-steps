@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Database, GitBranch, History as HistoryIcon, ListChecks, TriangleAlert } from "lucide-react";
+import { Check, Copy, Database, GitBranch, History as HistoryIcon, Link2, ListChecks, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { BackgroundBeams } from "@/components/ui/background-beams";
 import { Spotlight } from "@/components/ui/spotlight";
 import { TextGenerateEffect } from "@/components/ui/text-generate-effect";
@@ -13,7 +14,7 @@ import { HowItWorks, type ReplayState } from "@/components/HowItWorks";
 import { Inspector } from "@/components/Inspector";
 import { TaskList } from "@/components/TaskList";
 import { History } from "@/components/History";
-import { api, streamRun, type AppState } from "@/lib/api";
+import { api, resolveWorkspace, streamRun, workspaceLink, type AppState } from "@/lib/api";
 import { reduceEvents } from "@/lib/runView";
 import { BAD_INPUTS, SAMPLES } from "@/lib/samples";
 import { fmtMs } from "@/components/Diagram";
@@ -38,7 +39,7 @@ export default function App() {
   const [text, setText] = useState(() => ls("nns:text"));
   const [url, setUrl] = useState(() => ls("nns:url"));
   const [drill, setDrill] = useState<Drill>("none");
-  const [workspace, setWorkspace] = useState(() => ls("nns:workspace") || "demo");
+  const [workspace, setWorkspace] = useState(() => resolveWorkspace());
   const [tasks, setTasks] = useState<Task[]>([]);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [info, setInfo] = useState<{ database: string; llm: boolean } | null>(null);
@@ -74,6 +75,12 @@ export default function App() {
   }, []);
 
   useEffect(() => { refresh({ showLatest: true }); }, [workspace]);
+
+  // Keep the address bar in sync so the link can be copied and opened on another device.
+  useEffect(() => {
+    const u = new URL(location.href);
+    if (u.searchParams.get("workspace") !== workspace) { u.searchParams.set("workspace", workspace); history.replaceState(null, "", u); }
+  }, [workspace]);
 
   // Keep the draft: localStorage right away, the server shortly after.
   const edit = (t: string, u: string) => {
@@ -166,6 +173,7 @@ export default function App() {
   const switchWorkspace = (w: string) => {
     const clean = w.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32) || "demo";
     localStorage.setItem("nns:workspace", clean); setWorkspace(clean);
+    const u = new URL(location.href); u.searchParams.set("workspace", clean); history.replaceState(null, "", u);
   };
 
   const replay: ReplayState = { playing: replaying, speed, runLabel: shownRun?.label ?? null, realMs: shownRun?.realMs, progress: 0 };
@@ -224,13 +232,20 @@ export default function App() {
         </div>
       </main>
       <Inspector view={reduceEvents(shown)} stepId={pick} onClose={() => setPick(null)} />
-      <footer className="mx-auto max-w-[1400px] px-4 pb-10 text-xs text-muted-foreground">Built for the Handshake “Build an App that Shows Its Work” mission. Don’t paste private information: notes are stored in a shared database under your workspace name.</footer>
+      <footer className="mx-auto max-w-[1400px] px-4 pb-10 text-xs text-muted-foreground">Built for the Handshake “Build an App that Shows Its Work” mission. Don’t paste private information: notes are stored in a shared database under your workspace ID.</footer>
     </div>
   );
 }
 
 function TasksCard(p: { tasks: Task[]; runs: RunSummary[]; loading: boolean; toggleTask: (t: Task) => void; deleteTask: (t: Task) => void; newIds: Set<string>; replayRun: (id: string | null) => void; shownRun: { id: string | null } | null; workspace: string; switchWorkspace: (w: string) => void }) {
   const [ws, setWs] = useState(p.workspace);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { setWs(p.workspace); }, [p.workspace]);
+  const copyLink = async () => {
+    const link = workspaceLink(p.workspace);
+    try { await navigator.clipboard.writeText(link); setCopied(true); window.setTimeout(() => setCopied(false), 2000); toast.success("Workspace link copied", { description: "Open it on your phone to see the same tasks and runs." }); }
+    catch { window.prompt("Copy this link to open the same workspace on another device:", link); }
+  };
   return (
     <Card className="border-white/10 bg-card/60 backdrop-blur">
       <CardContent className="pt-4">
@@ -248,8 +263,11 @@ function TasksCard(p: { tasks: Task[]; runs: RunSummary[]; loading: boolean; tog
         </Tabs>
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3 text-xs text-muted-foreground">
           <label htmlFor="ws">Workspace</label>
-          <input id="ws" value={ws} onChange={(e) => setWs(e.target.value)} onBlur={() => ws !== p.workspace && p.switchWorkspace(ws)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} className="h-7 w-28 rounded-md border border-white/15 bg-black/20 px-2 text-foreground" maxLength={32} />
-          <span className="min-w-0 flex-1">A label, not a password. Use your own name to keep your notes separate.</span>
+          <input id="ws" value={ws} onChange={(e) => setWs(e.target.value)} onBlur={() => ws !== p.workspace && p.switchWorkspace(ws)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} className="h-7 w-32 rounded-md border border-white/15 bg-black/20 px-2 font-mono text-foreground" maxLength={32} />
+          <Button type="button" variant="outline" size="sm" className="h-7 gap-1 border-white/15 px-2 text-xs" onClick={copyLink} aria-label="Copy workspace link">
+            {copied ? <Check className="size-3" /> : <Copy className="size-3" />}<Link2 className="size-3" />{copied ? "Copied" : "Copy workspace link"}
+          </Button>
+          <span className="min-w-0 basis-full sm:basis-auto sm:flex-1">This browser has its own workspace. Open the link on your phone to see the same saved tasks and runs. Anyone with the link can open it, so don’t paste private notes.</span>
         </div>
       </CardContent>
     </Card>

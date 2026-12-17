@@ -2,7 +2,28 @@ import type { Drill, RunDetail, RunEvent, RunSummary, Task } from "../../shared/
 
 export interface AppState { tasks: Task[]; runs: RunSummary[]; draft: { text: string; url: string }; database: string; llm: boolean }
 
-export const getWorkspace = () => localStorage.getItem("nns:workspace") || "demo";
+const cleanWs = (w: string) => w.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32);
+
+export const newWorkspaceId = () => "w-" + Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(36).padStart(2, "0")).join("").slice(0, 10);
+
+/**
+ * Each browser gets its own workspace. ?workspace=<id> in the link wins (so the same
+ * workspace can be opened on a phone), then the id saved in this browser; a first visit
+ * gets a new random id. "demo" is only used when asked for explicitly.
+ */
+export function resolveWorkspace(): string {
+  const fromUrl = cleanWs(new URLSearchParams(location.search).get("workspace") || "");
+  if (fromUrl) { localStorage.setItem("nns:workspace", fromUrl); return fromUrl; }
+  const saved = cleanWs(localStorage.getItem("nns:workspace") || "");
+  if (saved) return saved;
+  const id = newWorkspaceId();
+  localStorage.setItem("nns:workspace", id);
+  return id;
+}
+
+export const getWorkspace = () => cleanWs(localStorage.getItem("nns:workspace") || "") || "demo";
+
+export const workspaceLink = (ws: string) => location.origin + location.pathname + "?workspace=" + encodeURIComponent(ws);
 
 const headers = () => ({ "content-type": "application/json", "x-workspace": getWorkspace() });
 
@@ -13,7 +34,7 @@ async function json<T>(res: Response): Promise<T> {
 }
 
 export const api = {
-  state: () => fetch("/api/state", { headers: headers() }).then((r) => json<AppState>(r)),
+  state: () => fetch("/api/state" + (getWorkspace() === "demo" ? "" : "?seed=1"), { headers: headers() }).then((r) => json<AppState>(r)),
   saveDraft: (text: string, url: string) => fetch("/api/draft", { method: "PUT", headers: headers(), body: JSON.stringify({ text, url }) }).then((r) => json<{ ok: boolean }>(r)),
   run: (id: string) => fetch("/api/runs/" + id, { headers: headers() }).then((r) => json<RunDetail>(r)),
   setDone: (id: string, done: boolean) => fetch("/api/tasks/" + id, { method: "PATCH", headers: headers(), body: JSON.stringify({ done }) }).then((r) => json<{ ok: boolean }>(r)),

@@ -19845,14 +19845,14 @@ var require_etag = __commonJS({
   "node_modules/etag/index.js"(exports2, module2) {
     "use strict";
     module2.exports = etag;
-    var crypto2 = require("crypto");
+    var crypto3 = require("crypto");
     var Stats = require("fs").Stats;
     var toString = Object.prototype.toString;
     function entitytag(entity) {
       if (entity.length === 0) {
         return '"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"';
       }
-      var hash = crypto2.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
+      var hash = crypto3.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
       var len = typeof entity === "string" ? Buffer.byteLength(entity, "utf8") : entity.length;
       return '"' + len.toString(16) + "-" + hash + '"';
     }
@@ -23611,17 +23611,17 @@ var require_dist3 = __commonJS({
 // node_modules/cookie-signature/index.js
 var require_cookie_signature = __commonJS({
   "node_modules/cookie-signature/index.js"(exports2) {
-    var crypto2 = require("crypto");
+    var crypto3 = require("crypto");
     exports2.sign = function(val, secret) {
       if ("string" != typeof val) throw new TypeError("Cookie value must be provided as a string.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
-      return val + "." + crypto2.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
+      return val + "." + crypto3.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
     };
     exports2.unsign = function(input, secret) {
       if ("string" != typeof input) throw new TypeError("Signed cookie string must be provided.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
       var tentativeValue = input.slice(0, input.lastIndexOf(".")), expectedInput = exports2.sign(tentativeValue, secret), expectedBuffer = Buffer.from(expectedInput), inputBuffer = Buffer.from(input);
-      return expectedBuffer.length === inputBuffer.length && crypto2.timingSafeEqual(expectedBuffer, inputBuffer) ? tentativeValue : false;
+      return expectedBuffer.length === inputBuffer.length && crypto3.timingSafeEqual(expectedBuffer, inputBuffer) ? tentativeValue : false;
     };
   }
 });
@@ -25029,6 +25029,10 @@ var SCHEMA = [
     created_at BIGINT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS tasks_ws_idx ON tasks (workspace, done, priority)`,
+  `CREATE TABLE IF NOT EXISTS workspace_seeds (
+    workspace TEXT PRIMARY KEY,
+    seeded_at BIGINT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS drafts (
     workspace TEXT PRIMARY KEY,
     text TEXT NOT NULL,
@@ -25623,6 +25627,132 @@ async function runPipeline(req, live) {
   return { runId, status, events, tasks: saved };
 }
 
+// server/seed.ts
+var HOUR = 36e5;
+var SEEDS = [
+  {
+    key: "jobs",
+    ageMs: 26 * HOUR,
+    drill: "none",
+    url: () => "",
+    text: [
+      "Job hunt brain dump (this week)",
+      "- apply to 3 Java / Spring Boot roles in Pune by Friday",
+      "- update resume with the voice bot project, urgent",
+      "- need to follow up with the recruiter tomorrow",
+      "- practice Apache Camel routes before the interview on Monday",
+      "- maybe write a blog post about it someday",
+      "Remember to pay the electricity bill today.",
+      "Email Priya about the referral before the weekend.",
+      "We talked about salary expectations but nothing is decided."
+    ].join("\n")
+  },
+  {
+    key: "launch",
+    ageMs: 5 * HOUR,
+    drill: "none",
+    url: (origin) => origin + "/api/demo/launch",
+    text: [
+      "Sprint planning, product launch",
+      "- book the launch webinar slot by Wednesday",
+      "- design needs to finish the pricing page before the launch",
+      "We agreed the launch is the top priority this sprint."
+    ].join("\n")
+  },
+  {
+    key: "incident",
+    ageMs: 40 * 6e4,
+    drill: "none",
+    url: (origin) => origin + "/api/demo/missing",
+    text: [
+      "Incident 4821 triage notes",
+      "- need to roll back the checkout deploy asap",
+      "- Arjun needs to check the payment gateway logs today",
+      "- write the incident postmortem by Friday",
+      "- add an alert on checkout error rate next sprint",
+      "- maybe clean up the old dashboards someday",
+      "Root cause still unknown. Timeline attached in the incident doc (link above)."
+    ].join("\n")
+  }
+];
+var templateWs = (key) => "seedtpl-" + key;
+async function ensureTemplate(key, origin, ownHost) {
+  const db = await getDb();
+  const ws = templateWs(key);
+  const have = await db.all("SELECT id FROM runs WHERE workspace = ? AND status IN ('done','failed')", [ws]);
+  if (have.length) return;
+  const s = SEEDS.find((x) => x.key === key);
+  await runPipeline({ text: s.text, url: s.url(origin), drill: s.drill, workspace: ws, ownHost }, () => {
+  });
+}
+async function seedWorkspace(ws, origin, ownHost) {
+  const db = await getDb();
+  if (ws === "demo" || ws.startsWith("seedtpl-")) return 0;
+  const claimed = await db.run("INSERT INTO workspace_seeds (workspace, seeded_at) VALUES (?, ?) ON CONFLICT (workspace) DO NOTHING", [ws, Date.now()]);
+  if (!claimed) return 0;
+  const existing = await db.all("SELECT COUNT(*) AS n FROM runs WHERE workspace = ?", [ws]);
+  if (Number(existing[0]?.n) > 0) return 0;
+  let copied = 0;
+  for (const s of SEEDS) {
+    try {
+      await ensureTemplate(s.key, origin, ownHost);
+      const runs = await db.all("SELECT * FROM runs WHERE workspace = ? AND status IN ('done','failed') ORDER BY created_at ASC LIMIT 1", [templateWs(s.key)]);
+      const src = runs[0];
+      if (!src) continue;
+      const id = crypto.randomUUID();
+      const at = Date.now() - s.ageMs;
+      await db.run(
+        "INSERT INTO runs (id, workspace, created_at, status, source, input, url, mode, total_ms, task_count, error_code, error_message) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        [id, ws, at, src.status, src.source, src.input, src.url, src.mode, src.total_ms, src.task_count, src.error_code, src.error_message]
+      );
+      const evs = await db.all("SELECT * FROM run_events WHERE run_id = ? ORDER BY seq ASC", [src.id]);
+      if (evs.length) {
+        const ph = evs.map(() => "(?,?,?,?,?,?,?,?,?,?,?)").join(",");
+        const params = [];
+        for (const e of evs) {
+          const detail = String(e.detail).replace(/as run [0-9a-f]{8}/, "as run " + id.slice(0, 8));
+          let out = e.data_out;
+          if (out) {
+            try {
+              const o = JSON.parse(out);
+              if (o && o.runId === src.id) {
+                o.runId = id;
+                out = JSON.stringify(o);
+              }
+            } catch {
+            }
+          }
+          let inp = e.data_in;
+          if (inp) {
+            try {
+              const o = JSON.parse(inp);
+              if (o && o.workspace) {
+                o.workspace = ws;
+                inp = JSON.stringify(o);
+              }
+            } catch {
+            }
+          }
+          params.push(id, e.seq, e.step, e.kind, e.at_ms, e.duration_ms, e.attempt, e.fatal, detail, inp, out);
+        }
+        await db.run("INSERT INTO run_events (run_id, seq, step, kind, at_ms, duration_ms, attempt, fatal, detail, data_in, data_out) VALUES " + ph, params);
+      }
+      const tasks = await db.all("SELECT * FROM tasks WHERE run_id = ?", [src.id]);
+      const have = new Set((await db.all("SELECT norm_title FROM tasks WHERE workspace = ?", [ws])).map((r) => r.norm_title));
+      for (const t of tasks) {
+        if (have.has(t.norm_title)) continue;
+        await db.run(
+          "INSERT INTO tasks (id, workspace, run_id, title, norm_title, priority, score, due_hint, tags, done, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+          [crypto.randomUUID(), ws, id, t.title, t.norm_title, t.priority, t.score, t.due_hint, t.tags, 0, at]
+        );
+      }
+      copied++;
+    } catch {
+    }
+  }
+  return copied;
+}
+
 // server/app.ts
 function createApp() {
   const app2 = (0, import_express.default)();
@@ -25653,12 +25783,17 @@ function createApp() {
       res.status(503).json({ ok: false, database: databaseUrl() ? "postgres" : "none", llm: llmConfigured(), error: e?.message || "database unavailable" });
     }
   });
+  const originOf = (req) => {
+    const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+    return proto + "://" + req.headers.host;
+  };
   const rowToTask = (r) => ({ id: r.id, run_id: r.run_id, title: r.title, priority: Number(r.priority), score: Number(r.score), due_hint: r.due_hint, tags: JSON.parse(r.tags || "[]"), done: !!Number(r.done), created_at: Number(r.created_at) });
   const rowToRun = (r) => ({ id: r.id, created_at: Number(r.created_at), status: r.status, source: r.source, mode: r.mode, total_ms: r.total_ms == null ? null : Number(r.total_ms), task_count: Number(r.task_count), error_code: r.error_code, error_message: r.error_message, preview: String(r.input || r.url || "").replace(/\s+/g, " ").slice(0, 90) });
   app2.get("/api/state", async (req, res) => {
     try {
       const db = await getDb();
       const ws = workspace(req);
+      if (req.query.seed === "1") await seedWorkspace(ws, originOf(req), req.headers.host).catch(() => 0);
       const [tasks, runs, draft] = await Promise.all([
         db.all("SELECT * FROM tasks WHERE workspace = ? ORDER BY done ASC, priority ASC, score DESC, created_at DESC LIMIT 300", [ws]),
         db.all("SELECT id, created_at, status, source, mode, total_ms, task_count, error_code, error_message, SUBSTR(COALESCE(NULLIF(input, ''), url, ''), 1, 120) AS input FROM runs WHERE workspace = ? ORDER BY created_at DESC LIMIT 40", [ws]),
@@ -25764,6 +25899,14 @@ function createApp() {
     "TODO: update the team wiki"
   ].join("\n");
   app2.get("/api/demo/notes", (_req, res) => void res.type("text/plain").send(SAMPLE));
+  app2.get("/api/demo/launch", (_req, res) => void res.type("text/plain").send([
+    "Launch checklist from the product doc",
+    "- Meera must send the launch email to customers on launch day, urgent",
+    "- Review the pricing page copy tomorrow",
+    "- Set up the analytics dashboard for launch metrics by Friday",
+    "- Update the FAQ with billing questions",
+    "- Maybe record a launch video someday"
+  ].join("\n")));
   app2.get("/api/demo/missing", (_req, res) => void res.status(404).type("text/plain").send("Not found"));
   app2.get("/api/demo/slow", (req, res) => {
     const t = setTimeout(() => res.type("text/plain").send("Too late"), 2e4);

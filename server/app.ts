@@ -4,6 +4,7 @@ import path from "node:path";
 import { databaseUrl, getDb } from "./db";
 import { llmConfigured } from "./llm";
 import { runPipeline } from "./pipeline";
+import { seedWorkspace } from "./seed";
 import type { Drill, RunDetail, RunEvent, RunSummary, Task } from "../shared/types";
 import { LIMITS } from "../shared/types";
 
@@ -43,6 +44,11 @@ export function createApp() {
     }
   });
 
+  const originOf = (req: express.Request) => {
+    const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+    return proto + "://" + req.headers.host;
+  };
+
   const rowToTask = (r: any): Task => ({ id: r.id, run_id: r.run_id, title: r.title, priority: Number(r.priority) as 1 | 2 | 3, score: Number(r.score), due_hint: r.due_hint, tags: JSON.parse(r.tags || "[]"), done: !!Number(r.done), created_at: Number(r.created_at) });
   const rowToRun = (r: any): RunSummary => ({ id: r.id, created_at: Number(r.created_at), status: r.status, source: r.source, mode: r.mode, total_ms: r.total_ms == null ? null : Number(r.total_ms), task_count: Number(r.task_count), error_code: r.error_code, error_message: r.error_message, preview: String(r.input || r.url || "").replace(/\s+/g, " ").slice(0, 90) });
 
@@ -50,6 +56,8 @@ export function createApp() {
     try {
       const db = await getDb();
       const ws = workspace(req);
+      // ?seed=1 (sent by the page for personal workspaces): copy the sample runs in, once.
+      if (req.query.seed === "1") await seedWorkspace(ws, originOf(req), req.headers.host).catch(() => 0);
       const [tasks, runs, draft] = await Promise.all([
         db.all("SELECT * FROM tasks WHERE workspace = ? ORDER BY done ASC, priority ASC, score DESC, created_at DESC LIMIT 300", [ws]),
         db.all("SELECT id, created_at, status, source, mode, total_ms, task_count, error_code, error_message, SUBSTR(COALESCE(NULLIF(input, ''), url, ''), 1, 120) AS input FROM runs WHERE workspace = ? ORDER BY created_at DESC LIMIT 40", [ws]),
@@ -150,6 +158,14 @@ export function createApp() {
     "TODO: update the team wiki",
   ].join("\n");
   app.get("/api/demo/notes", (_req, res) => void res.type("text/plain").send(SAMPLE));
+  app.get("/api/demo/launch", (_req, res) => void res.type("text/plain").send([
+    "Launch checklist from the product doc",
+    "- Meera must send the launch email to customers on launch day, urgent",
+    "- Review the pricing page copy tomorrow",
+    "- Set up the analytics dashboard for launch metrics by Friday",
+    "- Update the FAQ with billing questions",
+    "- Maybe record a launch video someday",
+  ].join("\n")));
   app.get("/api/demo/missing", (_req, res) => void res.status(404).type("text/plain").send("Not found"));
   app.get("/api/demo/slow", (req, res) => {
     const t = setTimeout(() => res.type("text/plain").send("Too late"), 20_000);

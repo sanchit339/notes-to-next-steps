@@ -110,13 +110,15 @@ Notes for Vercel: a SQLite file would not survive between invocations, which is 
 |---|---|
 | `POST /api/runs` | Starts a run, streams `event: step`, then `event: result` |
 | `GET /api/runs/:id` | A stored run with all its events (used by replay and history) |
-| `GET /api/state` | Tasks, recent runs, saved draft |
+| `GET /api/state` | Tasks, recent runs, saved draft (`?seed=1` adds the sample runs to a new personal workspace, once) |
 | `PUT /api/draft` | Saves the draft on the server |
 | `PATCH/DELETE /api/tasks/:id` | Tick off or delete a task |
 | `GET /api/health` | Database kind, LLM on/off |
-| `GET /api/demo/{notes,missing,slow,flaky}` | Pages the URL step can fetch, to try its failure paths |
+| `GET /api/demo/{notes,launch,missing,slow,flaky}` | Pages the URL step can fetch, to try its failure paths |
 
-Everything is scoped by an `x-workspace` header (a label stored in the browser, default `demo`). It is **not** a password: anyone who types the same name sees the same notes. Don't paste private information.
+Everything is scoped by an `x-workspace` header. Each browser gets its own random workspace ID (for example `w-3f9a1c2b7d`), saved in `localStorage` and shown in the address bar as `?workspace=<id>`. **Copy workspace link** copies that link, so the same tasks and runs open on a phone or another device. The old shared `demo` workspace is still reachable with `?workspace=demo` or by typing `demo` in the Workspace box. A workspace ID is **not** a password: anyone with the link sees the same notes. Don't paste private information.
+
+**Sample runs:** the first time a personal workspace loads (`GET /api/state?seed=1`), the server copies three sample runs into it, once (tracked in `workspace_seeds`): a job-hunt brain dump (clean run), sprint planning notes that fetch a link, and incident triage notes whose link returns 404 and recovers with the pasted notes. They were recorded by the real pipeline, so their timings and step data are real, and they are dated earlier than your own runs. Run history and Compare therefore work on a first visit.
 
 ## Verified
 
@@ -129,7 +131,7 @@ Run locally on Node 24 with headless Chrome. The same black-box script (`scripts
 - After killing and restarting the server the tasks, run history and stored run events were all still there, and an old run replayed.
 - A wiped browser got its draft back from the server.
 
-Also checked on the live Vercel deployment (Hobby plan, Neon Postgres): /api/health reports postgres, a full run through the page saved 7 tasks and they were still there after a reload, run history works, and the failure drills (404, flaky 503, SSRF block, hanging link, simulated LLM outage and timeout) all ended as designed with the rule parser fallback. Not tested: heavy traffic. The demo database is a temporary Neon database that expires on 2026-12-18 (23:13 UTC) unless it is claimed to a Neon account; point DATABASE_URL at a permanent database before relying on it.
+Also checked on the live Vercel deployment (Hobby plan, Neon Postgres): /api/health reports postgres, a full run through the page saved 7 tasks and they were still there after a reload, run history works, and the failure drills (404, flaky 503, SSRF block, hanging link, simulated LLM outage and timeout) all ended as designed with the rule parser fallback. Not tested: heavy traffic. The app runs on a permanent Neon Postgres database.
 
 ## Screenshots
 

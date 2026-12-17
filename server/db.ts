@@ -52,6 +52,10 @@ const SCHEMA = [
     created_at BIGINT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS tasks_ws_idx ON tasks (workspace, done, priority)`,
+  `CREATE TABLE IF NOT EXISTS workspace_seeds (
+    workspace TEXT PRIMARY KEY,
+    seeded_at BIGINT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS drafts (
     workspace TEXT PRIMARY KEY,
     text TEXT NOT NULL,
